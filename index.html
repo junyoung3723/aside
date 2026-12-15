@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>aside - 영상 내용 정리</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; background: #f5f6f8; color: #1d1f23; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  p.sub { margin: 0 0 24px; color: #5b6170; line-height: 1.5; }
+  label { display: block; font-weight: 600; margin: 18px 0 6px; }
+  input[type=text], textarea {
+    width: 100%; padding: 12px; border: 1px solid #c9ced8; border-radius: 8px; font: inherit; background: #fff;
+  }
+  textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
+  .row { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  button {
+    padding: 12px 18px; border: 0; border-radius: 8px; background: #2563eb; color: #fff;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: #e6e9ef; color: #1d1f23; }
+  button:disabled { opacity: .5; cursor: default; }
+  .card { background: #fff; border: 1px solid #e1e4ea; border-radius: 12px; padding: 20px; margin-top: 24px; }
+  .card h2 { font-size: 18px; margin: 0 0 12px; }
+  ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { background: #eef2ff; color: #3730a3; padding: 6px 10px; border-radius: 999px; font-size: 14px; }
+  .meta { font-size: 13px; color: #6b7280; margin-top: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>aside</h1>
+  <p class="sub">YouTube 영상의 자막(스크립트)을 붙여넣으면 핵심 내용, 주요 키워드, 요약 문장을 정리해 드려요. 자막은 영상 아래 "스크립트 표시"에서 복사할 수 있어요.</p>
+
+  <label for="url">영상 링크 (선택)</label>
+  <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=...">
+
+  <label for="text">자막 또는 내용 붙여넣기</label>
+  <textarea id="text" placeholder="여기에 자막 전체를 붙여넣으세요."></textarea>
+
+  <div class="row">
+    <button id="run">정리하기</button>
+    <button id="sample" class="ghost">예시 넣기</button>
+    <button id="clear" class="ghost">지우기</button>
+  </div>
+
+  <section id="result" class="hidden">
+    <div class="card">
+      <h2>한 줄 요약</h2>
+      <p id="oneLine" style="margin:0;line-height:1.6"></p>
+    </div>
+    <div class="card">
+      <h2>핵심 문장</h2>
+      <ul id="keySentences"></ul>
+    </div>
+    <div class="card">
+      <h2>주요 키워드</h2>
+      <div id="keywords" class="chips"></div>
+    </div>
+    <div class="card">
+      <h2>통계</h2>
+      <p id="stats" style="margin:0;line-height:1.6"></p>
+    </div>
+  </section>
+</main>
+
+<script>
+const STOP = new Set(["그리고","그러나","하지만","그래서","그런데","또한","이","그","저","것","수","등","및","를","을","이다","입니다","있다","있는","하는","한","된","되는","에서","으로","에게","처럼","보다","것이","그냥","좀","약","이제","어","아","네","요","고","게","데","다","는","은","이","가","에","의","와","과","도","만","로","것을","거","거에요","같아요","같은","대해","대한","정말","진짜","아주","너무","매우","때문","통해","위해","있어요","해요","합니다","했다","한다","있습니다","그리고요","the","and","of","to","a","in","is","that","for","it","on","with","as","this"]);
+
+function splitSentences(text) {
+  return text
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\s+/g, " ")
+    .split(/(?<=[.!?。])\s+|(?<=다\.)\s*|(?<=요\.)\s*|(?<=니다\.)\s*/)
+    .map(s => s.trim())
+    .filter(s => s.length >= 12 && s.length <= 300);
+}
+
+function tokenize(text) {
+  return (text.toLowerCase().match(/[가-힣a-z0-9]{2,}/g) || []).filter(w => !STOP.has(w) && !/^\d+$/.test(w));
+}
+
+function summarize(text) {
+  const sentences = splitSentences(text);
+  if (sentences.length === 0) return null;
+
+  const freq = {};
+  tokenize(text).forEach(w => freq[w] = (freq[w] || 0) + 1);
+  const top = Object.entries(freq).sort((a, b) => b[1] - a[1]);
+  const keywords = top.slice(0, 15).map(([w]) => w);
+
+  const scored = sentences.map((s, i) => {
+    const toks = tokenize(s);
+    let score = toks.reduce((sum, w) => sum + (freq[w] || 0), 0);
+    score = toks.length ? score / Math.sqrt(toks.length) : 0;
+    if (i < 3) score *= 1.15;
+    return { s, i, score };
+  });
+
+  const pick = [...scored].sort((a, b) => b.score - a.score).slice(0, Math.min(5, sentences.length));
+  const keySentences = pick.sort((a, b) => a.i - b.i).map(x => x.s);
+  const oneLine = keySentences[0] || sentences[0];
+
+  return { oneLine, keySentences, keywords, sentenceCount: sentences.length, charCount: text.length };
+}
+
+const $ = id => document.getElementById(id);
+
+$("run").addEventListener("click", () => {
+  const text = $("text").value.trim();
+  if (!text) { alert("자막이나 내용을 먼저 붙여넣어 주세요."); return; }
+  const r = summarize(text);
+  if (!r) { alert("문장을 찾지 못했어요. 자막이 너무 짧거나 형식이 다른 것 같아요."); return; }
+
+  $("oneLine").textContent = r.oneLine;
+  const ul = $("keySentences");
+  ul.innerHTML = "";
+  r.keySentences.forEach(s => { const li = document.createElement("li"); li.textContent = s; ul.appendChild(li); });
+  const kw = $("keywords");
+  kw.innerHTML = "";
+  r.keywords.forEach(w => { const span = document.createElement("span"); span.className = "chip"; span.textContent = w; kw.appendChild(span); });
+  $("stats").textContent = `문장 ${r.sentenceCount}개, 글자 수 ${r.charCount.toLocaleString()}자` + ($("url").value.trim() ? ` / 출처: ${$("url").value.trim()}` : "");
+  $("result").classList.remove("hidden");
+  $("result").scrollIntoView({ behavior: "smooth" });
+});
+
+$("sample").addEventListener("click", () => {
+  $("url").value = "https://www.youtube.com/watch?v=5D_ubwIj5uY";
+  $("text").value = "플러스 요금제에서 한 3만 원 정도 나가는 걸로 알고 있어요. 업무할 때도 그렇고 기술적인 거를 물어보거나 개인 시간을 활용할 때도 이것저것 물어보는 거에 80~90%는 정확하게 대답을 해 주는 거 같아요. 올해 3분기까지 우리나라 국민들이 생성형 AI에 결제한 금액은 1조 3천억 원이 넘습니다. 지난해 전체 결제금액에 두 배 가까이 급증한 겁니다. 나 대신 식당에 전화를 걸고 쇼핑을 하고 예약을 해주는 AI 비서 피클이 국내 AI 신규 설치 순위 3위에 올랐습니다. 12월 15일 정부가 AI 비서를 내놓습니다. 무료로 대신 전화를 걸어주고 내게 맞는 복지 혜택까지 찾아줍니다. SKT는 별도의 앱도 회원가입도 필요 없이 전화와 문자로 AI를 쓸 수 있게 했습니다. KT는 직방, 무신사 같은 16개 제휴사 서비스를 연결했습니다. 카카오 컨소시엄은 카카오톡 안에서 모든 AI 서비스를 제공하는 것이 특징입니다. 지금은 무료지만 언제부터 유료로 바뀔지 모르고 개인 정보 문제도 걱정입니다. 개인화된 서비스를 받으려면 많은 개인 정보를 빅테크에 제공해야 합니다. 네이버와 이동통신 3사가 본인 확인 문제 등을 이유로 대리 상담을 제한하면서 갈등도 생겼습니다.";
+  $("run").click();
+});
+
+$("clear").addEventListener("click", () => {
+  $("url").value = ""; $("text").value = ""; $("result").classList.add("hidden");
+});
+</script>
+</body>
+</html>
